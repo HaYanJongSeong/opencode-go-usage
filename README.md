@@ -4,6 +4,10 @@ Read Go and Codex quota limits in OpenCode. The recommended setup pairs a source
 
 [한국어](README.ko.md)
 
+## Windows 10 Start menu tile
+
+See the [live tile guide](windows/live-tile/README.md) to build and pin a tile that shows Go and Codex remaining percentages.
+
 ## Termux shell commands
 
 With Python 3.14 available and the [server plugin](#install-the-server-plugin) already loaded, run this from the checkout:

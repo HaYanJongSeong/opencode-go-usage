@@ -4,6 +4,10 @@ OpenCode에서 Go와 Codex 한도를 조회합니다. OpenCode 2.0.22 소스를 
 
 [English](README.md)
 
+## Windows 10 시작 메뉴 타일
+
+Go·Codex 잔여율을 시작 메뉴에서 바로 보려면 [라이브 타일 빌드·설치 안내](windows/live-tile/README.md)를 참고하세요.
+
 ## Termux 셸 명령
 
 Python 3.14가 있고 [서버 플러그인](#서버-플러그인-설치)이 이미 로드돼 있다면 저장소 폴더에서 설치합니다.
