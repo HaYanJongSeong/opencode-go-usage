@@ -1,6 +1,6 @@
 # Windows 10 Start menu quota tile
 
-Pin **OpenCode 사용량** to Start to see Go and Codex remaining percentages without opening a window. The tile fits NeoDunggeunmo Code text to medium and wide layouts. It does not show reset times. If no fresh reading arrives within two minutes, the tile shows `조회 필요` instead of old percentages. Windows 11 does not support these Live Tiles.
+Pin **OpenCode 사용량** to Start to see Go and Codex remaining percentages without opening a window. The tile fits NeoDunggeunmo Code text to medium and wide layouts. It does not show reset times. When a reading is older than two minutes, the tile keeps the last valid percentages and adds `(지난 값)` to the Go row, so they are never mistaken for current values. `조회 필요` appears only when no usable reading has arrived yet. Windows 11 does not support these Live Tiles.
 
 ## Build and install
 
@@ -30,4 +30,4 @@ bash send-quota.sh 1       # Verify one transmission
 bash send-quota.sh --start # Start detached polling, roughly once per minute
 ```
 
-The sender must keep running on the source machine for the tile to stay current. Set both variables each time you start it, including after a reboot.
+The sender must keep running on the source machine for the tile to stay current. Set both variables each time you start it, including after a reboot. If the sender stops, the tile keeps the last reading with the `(지난 값)` marker until a fresh one arrives.

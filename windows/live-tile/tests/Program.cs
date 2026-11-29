@@ -18,13 +18,28 @@ var quota = TileContent.Read(data.RootElement, now, out var expiry);
 var rows = TileContent.Rows(quota);
 Check(rows.SequenceEqual(["Go", "5h   0%", "주간 99.99%", "월간 100%", "Codex 99.99%", "      100%"]), "Unexpected quota rows.");
 Check(expiry == now.AddSeconds(90), "Notification must expire 2 minutes from observation.");
-var stale = TileContent.Rows(TileContent.Read(data.RootElement, expiry, out var staleExpiry));
-Check(stale.SequenceEqual(["조회 필요"]) && staleExpiry == default, "Stale status must persist without percentages.");
+var oldQuota = TileContent.Read(data.RootElement, expiry, out var staleExpiry);
+Check(oldQuota is not null && staleExpiry == expiry, "An old observation stays readable with its real expiry.");
+var staleRows = TileContent.Rows(oldQuota, stale: true);
+Check(staleRows.SequenceEqual(["Go (지난 값)", "5h   0%", "주간 99.99%", "월간 100%", "Codex 99.99%", "      100%"]),
+    "Stale tile must keep the last reading and mark it as old.");
+using var daysOld = JsonDocument.Parse("""
+    {"checkedAt":"2026-11-27T06:01:19Z",
+     "go":{"windows":[{"remainingPercent":97.05,"resetsAt":"2026-11-27T09:27:53Z"},
+                      {"remainingPercent":96.38,"resetsAt":"2026-11-30T00:00:00Z"}]},
+     "codex":{"windows":[{"remainingPercent":79,"resetsAt":"2026-12-03T12:49:47Z"}]}}
+    """);
+var daysOldRows = TileContent.Rows(
+    TileContent.Read(daysOld.RootElement, DateTimeOffset.Parse("2026-11-30T00:00:00Z"), out _), stale: true);
+Check(daysOldRows.Contains("Go 97.05% (지난 값)") && daysOldRows.Contains("Codex 79%") &&
+      !daysOldRows.Contains("조회 필요"), "A days-old feed must show the last reading instead of only 조회 필요.");
 using var partial = JsonDocument.Parse("""
     {"checkedAt":"2026-11-27T00:00:00Z","go":{"error":{"code":"expired"}},"codex":{"windows":[{"remainingPercent":0}]}}
     """);
 var partialRows = TileContent.Rows(TileContent.Read(partial.RootElement, now, out _));
 Check(partialRows.SequenceEqual(["Go 구독 만료", "Codex 0%"]), "Partial expiry or zero lost.");
+var unavailable = TileContent.Rows(null);
+Check(unavailable.SequenceEqual(["조회 필요"]), "A missing or unusable snapshot still requires a fresh lookup.");
 var fallback = TileContent.Render(rows);
 Check(fallback.Descendants("binding").Count(b => b.Elements("text").Select(t => t.Value).SequenceEqual(rows)) == 2,
     "Both sizes need readable adaptive fallback.");
@@ -33,8 +48,8 @@ using var fonts = TileImages.OpenFontCollection();
 Console.WriteLine($"Resolved Windows font: {fonts.Families.Single().Name}");
 var artifacts = Path.GetFullPath("preview");
 Directory.CreateDirectory(artifacts);
-foreach (var sample in new[] { ("Quota", rows), ("Unavailable", stale), ("Partial", partialRows),
-    ("LongStatus", new[] { "Go 구독 만료", "Codex 조회 불가" }) })
+foreach (var sample in new[] { ("Quota", rows), ("Stale", staleRows), ("Unavailable", unavailable),
+    ("Partial", partialRows), ("LongStatus", new[] { "Go 구독 만료", "Codex 조회 불가" }) })
 foreach (var size in TileContent.Sizes)
 {
     using var image = TileImages.Draw(sample.Item2, size.Width, size.Height, out var fontPixels);
@@ -92,4 +107,4 @@ var images = TileImages.Write(folder, rows, now);
 Check(TileContent.Render(rows, images).Descendants("image").Select(e => e.Attribute("src")!.Value).SequenceEqual(images) &&
     images.All(uri => uri.StartsWith("ms-appdata:///local/quota-tiles/") && File.Exists(Path.Combine(folder, uri.Split('/').Last()))),
     "Image bindings must use available package-local files.");
-Console.WriteLine("PASS: percentages only, true zero, provider expiry, stale state, adaptive fallback, and local PNG bindings");
+Console.WriteLine("PASS: percentages only, true zero, provider expiry, stale last reading with marker, adaptive fallback, and local PNG bindings");
