@@ -5,17 +5,18 @@ using Windows.Data.Xml.Dom;
 using Windows.Storage;
 using Windows.UI.Notifications;
 
-var inbox = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-    "OpenCodeQuotaTileFeed", "quota.json");
+var feed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+    "OpenCodeQuotaTileFeed");
 if (args is ["--receive"])
 {
+    var inbox = Path.Combine(feed, "quota.json");
     using var stdin = Console.OpenStandardInput();
     var bytes = new byte[16385];
     var length = stdin.ReadAtLeast(bytes, bytes.Length, false);
     if (length == bytes.Length || length == 0) return 2;
     using var sample = JsonDocument.Parse(bytes.AsMemory(0, length));
     var clock = DateTimeOffset.Now;
-    if (TileContent.Read(sample.RootElement, clock, out var expires) is not { } quota) return 3;
+    if (TileContent.Read(sample.RootElement, clock, out var expires) is not { } quota || expires <= clock) return 3;
     Directory.CreateDirectory(Path.GetDirectoryName(inbox)!);
     var pending = inbox + "." + Guid.NewGuid().ToString("N") + ".tmp";
     try
@@ -38,15 +39,17 @@ while (true)
     var now = DateTimeOffset.Now;
     DateTimeOffset expiry = default;
     (string Go, string Codex)? quota = null;
+    var stale = false;
     try
     {
-        using var input = File.Open(inbox, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var input = File.Open(TileContent.SelectFeed(feed), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         if (input.Length > 16384) throw new InvalidDataException();
         using var snapshot = JsonDocument.Parse(input);
         quota = TileContent.Read(snapshot.RootElement, now, out expiry);
+        stale = quota is not null && expiry <= now;
     }
     catch (Exception error) when (error is IOException or JsonException) { }
-    var rows = TileContent.Rows(quota);
+    var rows = TileContent.Rows(quota, stale);
     var identity = string.Join('\n', rows) + "\n" + expiry.ToUnixTimeSeconds();
     if (identity != previous)
     {
@@ -73,7 +76,7 @@ while (true)
         var xml = new XmlDocument();
         xml.LoadXml(TileContent.Render(rows, images).ToString());
         var notification = new TileNotification(xml);
-        if (quota is not null) notification.ExpirationTime = expiry;
+        if (quota is not null && !stale) notification.ExpirationTime = expiry;
         updater.Update(notification);
     }
 }

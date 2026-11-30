@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="**/.*.bak.cs" />
     <Compile Include="../TileContent.cs" Link="TileContent.cs" />
     <Compile Include="../TileImages.cs" Link="TileImages.cs" />
   </ItemGroup>

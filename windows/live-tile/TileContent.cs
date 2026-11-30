@@ -9,12 +9,15 @@ internal static class TileContent
     internal static readonly (string Template, int Width, int Height)[] Sizes =
         [("TileMedium", 150, 150), ("TileWide", 310, 150)];
 
+    internal static string SelectFeed(string folder) =>
+        Path.Combine(folder, File.Exists(Path.Combine(folder, "local.enabled")) ? "local-quota.json" : "quota.json");
+
     internal static (string Go, string Codex)? Read(JsonElement snapshot, DateTimeOffset now, out DateTimeOffset expires)
     {
         expires = default;
         if (snapshot.ValueKind == JsonValueKind.Object &&
             snapshot.TryGetProperty("checkedAt", out var stamp) && stamp.ValueKind == JsonValueKind.String &&
-            stamp.TryGetDateTimeOffset(out var checkedAt) && checkedAt <= now && checkedAt + Lifetime > now)
+            stamp.TryGetDateTimeOffset(out var checkedAt) && checkedAt <= now)
         {
             expires = checkedAt + Lifetime;
             return (Provider(snapshot, "go", "Go"), Provider(snapshot, "codex", "Codex"));
@@ -22,7 +25,7 @@ internal static class TileContent
         return null;
     }
 
-    internal static string[] Rows((string Go, string Codex)? sample)
+    internal static string[] Rows((string Go, string Codex)? sample, bool stale = false)
     {
         if (sample is not { } quota) return ["조회 필요"];
         var go = quota.Go[3..];
@@ -35,7 +38,10 @@ internal static class TileContent
             _ => [quota.Go],
         };
         var codex = quota.Codex.Split(" · ");
-        return [..goRows, ..codex.Select((row, index) => index == 0 ? row : "      " + row)];
+        string[] rows = [..goRows, ..codex.Select((row, index) => index == 0 ? row : "      " + row)];
+        // An old reading is still useful, but never present it as current.
+        if (stale) rows[0] += " (지난 값)";
+        return rows;
     }
 
     internal static XElement Render(string[] rows, string[]? images = null)
