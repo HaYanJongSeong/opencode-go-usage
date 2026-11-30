@@ -31,3 +31,29 @@ bash send-quota.sh --start # Start detached polling, roughly once per minute
 ```
 
 The sender must keep running on the source machine for the tile to stay current. Set both variables each time you start it, including after a reboot. If the sender stops, the tile keeps the last reading with the `(지난 값)` marker until a fresh one arrives.
+
+## Local direct retrieval (no phone required)
+
+A Windows PC can read the quota of its own locally signed-in accounts, with no sender on another machine. This uses the official OpenCode v2 RPC from this plugin; it does not read tokens, cookies, or the credential database, and it never substitutes local estimates.
+
+Prerequisites on that PC:
+
+1. Install the OpenCode v2 CLI from <https://opencode.ai/docs/> and add this checkout's absolute path to the global `~/.config/opencode/opencode.json` `plugins` array, so `go-codex-quota.read` is registered.
+2. In an interactive terminal on that PC, sign in the accounts whose quota should be shown:
+   ```sh
+   opencode auth login
+   ```
+   Choose **OpenCode Go** and paste the personal API key from the Console, then choose **OpenAI** and finish **Sign in with ChatGPT** (Codex OAuth). Verify with `opencode auth list`; do not paste its output into logs or issues.
+3. Read and write the tile feed locally:
+   ```powershell
+   pwsh -NoProfile -File windows/live-tile/read-local-quota.ps1 |
+     dotnet "C:\path\to\receiver\TilePublisher.dll" --receive
+   ```
+
+The reader prints only `checkedAt`, Go and Codex `windows[remainingPercent,resetsAt]`, or fixed error codes. It exits nonzero with no output when the CLI, plugin, or authenticated connections are unavailable. Run the reader tests with:
+
+```powershell
+pwsh -NoProfile -File windows/live-tile/tests/read-local-quota.test.ps1
+```
+
+A locally authenticated run has not been verified on the deployment machine. Keep the phone sender as the deployed fallback until local retrieval is confirmed there.
