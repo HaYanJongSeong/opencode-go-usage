@@ -9,6 +9,9 @@ internal static class TileContent
     internal static readonly (string Template, int Width, int Height)[] Sizes =
         [("TileMedium", 150, 150), ("TileWide", 310, 150)];
 
+    internal static string SelectFeed(string folder) =>
+        Path.Combine(folder, File.Exists(Path.Combine(folder, "local.enabled")) ? "local-quota.json" : "quota.json");
+
     internal static (string Go, string Codex)? Read(JsonElement snapshot, DateTimeOffset now, out DateTimeOffset expires)
     {
         expires = default;

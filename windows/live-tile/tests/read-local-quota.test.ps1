@@ -1,77 +1,66 @@
+#Requires -Version 7.5
 $ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$tile = Split-Path -Parent $PSScriptRoot
+$reader = Join-Path $tile 'read-local-quota.ps1'
+$pwsh = Join-Path $PSHOME 'pwsh.exe'
+$fake = Join-Path $PSScriptRoot 'bin/Release/net9.0-windows/TileContent.Tests.exe'
+& dotnet build (Join-Path $PSScriptRoot 'TileContent.Tests.csproj') -c Release --nologo
+if ($LASTEXITCODE -ne 0) { throw 'Fixture build failed.' }
+$tmp = Join-Path $env:TEMP ('quota reader ' + [guid]::NewGuid().ToString('N'))
+$originalLocal = $env:LOCALAPPDATA
+$originalConfig = $env:OPENCODE_CONFIG_CONTENT
+$originalMode = $env:FAKE_QUOTA_MODE
 
-$reader = Join-Path (Split-Path -Parent $PSScriptRoot) 'read-local-quota.ps1'
-if (-not (Test-Path -LiteralPath $reader)) { throw "Reader not found: $reader" }
-
-$tmp = Join-Path $env:TEMP ('quota-reader-test-' + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $tmp | Out-Null
-$originalPath = $env:PATH
-$pwsh = 'C:\Program Files\PowerShell\7\pwsh.exe'
-
-function Write-Fake([string]$body) {
-    [IO.File]::WriteAllText((Join-Path $tmp 'opencode.cmd'), $body, [Text.UTF8Encoding]::new($false))
-}
-function Invoke-Reader {
+function Invoke-Reader([int]$TimeoutSeconds = 10, [switch]$UpdateFeed) {
     $out = Join-Path $tmp 'out.txt'
     $err = Join-Path $tmp 'err.txt'
-    & $pwsh -NoLogo -NoProfile -NonInteractive -File $reader > $out 2> $err
-    $code = $LASTEXITCODE
-    return @{ Code = $code; Out = [IO.File]::ReadAllText($out); Err = [IO.File]::ReadAllText($err) }
+    $extra = @(if ($UpdateFeed) { '-UpdateFeed' })
+    & $pwsh -NoLogo -NoProfile -NonInteractive -File $reader -OpenCodeExe $fake -TimeoutSeconds $TimeoutSeconds @extra > $out 2> $err
+    return @{ Code = $LASTEXITCODE; Out = [IO.File]::ReadAllText($out); Err = [IO.File]::ReadAllText($err) }
 }
 function Assert([bool]$ok, [string]$message) { if (-not $ok) { throw "FAIL: $message" } }
 
 try {
-    $env:PATH = "$tmp;$originalPath"
+    [void][IO.Directory]::CreateDirectory($tmp)
+    $env:LOCALAPPDATA = $tmp
+    $env:OPENCODE_CONFIG_CONTENT = 'parent-config-must-not-change'
     $env:FAKE_QUOTA_MODE = 'ok'
-    Write-Fake @'
-@echo off
-if "%FAKE_QUOTA_MODE%"=="fail" (
-  echo RAW_RPC_SECRET 1>&2
-  exit /b 7
-)
-if "%FAKE_QUOTA_MODE%"=="bad" (
-  echo not-json
-  exit /b 0
-)
-echo {"checkedAt":"2026-11-30T00:00:00Z","go":{"label":"LeakLabel","windows":[{"name":"5h","remainingPercent":93.9,"resetsAt":"2026-11-30T05:00:00Z","access":"SHOULD_NOT_LEAK"}]},"codex":{"label":"X","windows":[{"remainingPercent":78,"resetsAt":null,"token":"SHOULD_NOT_LEAK"}]},"secret":"SHOULD_NOT_LEAK"}
-exit /b 0
-'@
     $r = Invoke-Reader
-    Assert ($r.Code -eq 0) "success exit was $($r.Code): $($r.Err)"
+    Assert ($r.Code -eq 0) "RPC args/config or snapshot rejected ($($r.Code))."
     $j = $r.Out | ConvertFrom-Json
-    Assert ($j.go.windows[0].remainingPercent -eq 93.9) 'Go remaining percent lost.'
-    Assert ($j.codex.windows[0].remainingPercent -eq 78) 'Codex remaining percent lost.'
-    Assert ($null -eq $j.codex.windows[0].resetsAt) 'Null reset time changed.'
-    Assert ($r.Out -notmatch 'SHOULD_NOT_LEAK') 'Secret marker leaked into stdout.'
-    Assert ($r.Out -notmatch 'LeakLabel') 'Unsanitized label leaked into stdout.'
-    Assert ($r.Out -notmatch 'access|token') 'Unsanitized field names leaked into stdout.'
+    Assert ($j.go.windows.Count -eq 3 -and $j.go.windows[0].remainingPercent -eq 93.9) 'Go windows lost.'
+    Assert ($j.codex.windows.Count -eq 1 -and $j.codex.windows[0].remainingPercent -eq 0) 'Codex zero lost.'
+    Assert ($null -eq $j.codex.windows[0].resetsAt) 'Null reset changed.'
+    Assert (($r.Out + $r.Err) -notmatch 'SECRET|token|label') 'Raw fields or stderr leaked.'
+    Assert ($env:OPENCODE_CONFIG_CONTENT -eq 'parent-config-must-not-change') 'Parent config changed.'
 
-    $env:FAKE_QUOTA_MODE = 'fail'
+    $feed = Join-Path $tmp 'OpenCodeQuotaTileFeed'
+    $local = Join-Path $feed 'local-quota.json'
+    $remote = Join-Path $feed 'quota.json'
+    [IO.File]::WriteAllText($remote, 'remote fixture')
+    $r = Invoke-Reader -UpdateFeed
+    Assert ($r.Code -eq 0 -and -not ($r.Out + $r.Err).Trim()) "Feed update failed or was not silent. Exit=$($r.Code) stdout chars=$($r.Out.Length) stderr chars=$($r.Err.Length)"
+    $saved = [IO.File]::ReadAllText($local)
+    Assert (([IO.File]::ReadAllText($remote)) -ceq 'remote fixture') 'Local update changed the shared feed.'
+    Assert (-not [IO.File]::Exists((Join-Path $feed 'local.enabled'))) 'Reader opted in without installer.'
+    foreach ($mode in 'fail', 'bad', 'bare', 'stale', 'missing', 'badreset', 'transient', 'large', 'timeout') {
+        $env:FAKE_QUOTA_MODE = $mode
+        $r = Invoke-Reader -TimeoutSeconds 2 -UpdateFeed
+        Assert ($r.Code -ne 0 -and -not ($r.Out + $r.Err).Trim()) "Failure mode $mode succeeded or emitted output."
+        Assert (([IO.File]::ReadAllText($local)) -ceq $saved) "Failure mode $mode rewrote last good snapshot."
+    }
+    $env:FAKE_QUOTA_MODE = 'ok'
+    $lock = [IO.File]::Open((Join-Path $feed 'local-refresh.lock'), 'Open', 'ReadWrite', 'None')
+    try { Assert ((Invoke-Reader -UpdateFeed).Code -eq 5) 'Concurrent refresh not rejected.' }
+    finally { $lock.Dispose() }
+    $env:FAKE_QUOTA_MODE = 'expired'
     $r = Invoke-Reader
-    Assert ($r.Code -ne 0) 'RPC failure must exit nonzero.'
-    Assert ($r.Out.Trim().Length -eq 0) 'RPC failure must not emit a snapshot.'
-    Assert ($r.Err -notmatch 'RAW_RPC_SECRET') 'Raw RPC error leaked into stderr.'
-    Assert ($r.Err -match 'unavailable') 'Fixed failure message missing.'
-
-    $env:FAKE_QUOTA_MODE = 'bad'
-    $r = Invoke-Reader
-    Assert ($r.Code -ne 0) 'Malformed RPC output must exit nonzero.'
-    Assert ($r.Out.Trim().Length -eq 0) 'Malformed RPC output must not emit a snapshot.'
-
-    $empty = Join-Path $tmp 'empty'
-    New-Item -ItemType Directory -Path $empty | Out-Null
-    $env:PATH = $empty
-    $r = Invoke-Reader
-    Assert ($r.Code -ne 0) 'Missing CLI must exit nonzero.'
-    Assert ($r.Out.Trim().Length -eq 0) 'Missing CLI must not emit a snapshot.'
-    Assert ($r.Err -match 'not available') 'Missing CLI message missing.'
+    Assert ($r.Code -eq 0 -and ($r.Out | ConvertFrom-Json).go.error.code -eq 'expired') 'Definitive expiration lost.'
 }
 finally {
-    $env:PATH = $originalPath
-    Remove-Item Env:FAKE_QUOTA_MODE -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    $env:LOCALAPPDATA = $originalLocal
+    $env:OPENCODE_CONFIG_CONTENT = $originalConfig
+    $env:FAKE_QUOTA_MODE = $originalMode
+    if ([IO.Directory]::Exists($tmp)) { Remove-Item -LiteralPath $tmp -Recurse -Force }
 }
-
-Write-Output 'PASS: local RPC reader normalizes real fields, drops extra fields, and fails closed.'
-exit 0
+Write-Output 'PASS: standalone RPC, sanitized snapshot, timeout, exclusive refresh, and isolated last-good feed.'

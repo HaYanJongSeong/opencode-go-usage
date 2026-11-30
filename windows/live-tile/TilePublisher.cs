@@ -5,10 +5,11 @@ using Windows.Data.Xml.Dom;
 using Windows.Storage;
 using Windows.UI.Notifications;
 
-var inbox = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-    "OpenCodeQuotaTileFeed", "quota.json");
+var feed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+    "OpenCodeQuotaTileFeed");
 if (args is ["--receive"])
 {
+    var inbox = Path.Combine(feed, "quota.json");
     using var stdin = Console.OpenStandardInput();
     var bytes = new byte[16385];
     var length = stdin.ReadAtLeast(bytes, bytes.Length, false);
@@ -41,7 +42,7 @@ while (true)
     var stale = false;
     try
     {
-        using var input = File.Open(inbox, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var input = File.Open(TileContent.SelectFeed(feed), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         if (input.Length > 16384) throw new InvalidDataException();
         using var snapshot = JsonDocument.Parse(input);
         quota = TileContent.Read(snapshot.RootElement, now, out expiry);

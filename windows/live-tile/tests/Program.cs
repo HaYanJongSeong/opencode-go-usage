@@ -7,6 +7,51 @@ static void Check(bool condition, string message)
     if (!condition) throw new Exception(message);
 }
 
+// This same test apphost also serves as a native CLI fixture for the PowerShell tests.
+if (Environment.GetEnvironmentVariable("FAKE_QUOTA_MODE") is { } mode)
+{
+    if (args.Length != 6 || !args.Take(5).SequenceEqual(
+            ["--standalone", "api", "post", "/api/rpc/go-codex-quota/read", "--data"])) return 8;
+    using var input = JsonDocument.Parse(args[5]);
+    using var config = JsonDocument.Parse(Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT") ?? "{}");
+    if (input.RootElement.GetProperty("input").EnumerateObject().Any() ||
+        config.RootElement.GetProperty("plugins")[0].GetString() != Directory.GetCurrentDirectory().Replace('\\', '/')) return 9;
+    Console.Error.WriteLine("RAW_RPC_SECRET");
+    if (mode == "fail") return 7;
+    if (mode == "timeout") Thread.Sleep(TimeSpan.FromSeconds(60));
+    if (mode == "bad") { Console.WriteLine("not-json"); return 0; }
+    if (mode == "large") { Console.WriteLine(new string('x', 100000)); return 0; }
+    var checkedAt = DateTimeOffset.UtcNow.AddMinutes(mode == "stale" ? -3 : 0).ToString("O");
+    var go = mode is "transient" or "expired"
+        ? """{"error":{"code":"CODE","message":"SECRET"}}""".Replace("CODE", mode == "expired" ? mode : "network")
+        : """{"label":"SECRET","windows":[{"remainingPercent":93.9,"resetsAt":"2026-11-30T05:00:00Z"},{"remainingPercent":80},{"remainingPercent":70}]}""";
+    if (mode == "missing") go = go.Replace("remainingPercent", "unexpected");
+    if (mode == "badreset") go = go.Replace("2026-11-30T05:00:00Z", "SECRET");
+    var payload = $$$"""{"checkedAt":"{{{checkedAt}}}","go":{{{go}}},"codex":{"windows":[{"remainingPercent":0,"resetsAt":null,"token":"SECRET"}]}}""";
+    Console.WriteLine(mode == "bare" ? payload : "{\"output\":" + payload + "}");
+    return 0;
+}
+
+var feed = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(feed);
+try
+{
+    var shared = Path.Combine(feed, "quota.json");
+    var local = Path.Combine(feed, "local-quota.json");
+    var marker = Path.Combine(feed, "local.enabled");
+    File.WriteAllText(shared, "shared");
+    File.WriteAllText(local, "local");
+    Check(TileContent.SelectFeed(feed) == shared, "Local file alone must not activate local mode.");
+    File.WriteAllText(marker, "");
+    File.WriteAllText(shared, "new shared");
+    Check(TileContent.SelectFeed(feed) == local, "Shared writes must not override local data.");
+    File.Delete(local);
+    Check(TileContent.SelectFeed(feed) == local, "Opted-in watcher must not fall back to shared on failure.");
+    File.Delete(marker);
+    Check(TileContent.SelectFeed(feed) == shared, "Removing opt-in must restore the shared feed.");
+}
+finally { Directory.Delete(feed, recursive: true); }
+
 var now = DateTimeOffset.Parse("2026-11-27T00:00:30Z");
 using var data = JsonDocument.Parse("""
     {"checkedAt":"2026-11-27T00:00:00Z",
@@ -108,3 +153,5 @@ Check(TileContent.Render(rows, images).Descendants("image").Select(e => e.Attrib
     images.All(uri => uri.StartsWith("ms-appdata:///local/quota-tiles/") && File.Exists(Path.Combine(folder, uri.Split('/').Last()))),
     "Image bindings must use available package-local files.");
 Console.WriteLine("PASS: percentages only, true zero, provider expiry, stale last reading with marker, adaptive fallback, and local PNG bindings");
+
+return 0;

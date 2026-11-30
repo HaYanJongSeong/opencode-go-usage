@@ -32,28 +32,31 @@ bash send-quota.sh --start # Start detached polling, roughly once per minute
 
 The sender must keep running on the source machine for the tile to stay current. Set both variables each time you start it, including after a reboot. If the sender stops, the tile keeps the last reading with the `(지난 값)` marker until a fresh one arrives.
 
-## Local direct retrieval (no phone required)
+## Local auto-refresh (no phone required)
 
-A Windows PC can read the quota of its own locally signed-in accounts, with no sender on another machine. This uses the official OpenCode v2 RPC from this plugin; it does not read tokens, cookies, or the credential database, and it never substitutes local estimates.
+Use a stable checkout on each Windows PC, PowerShell 7.5+, and the absolute path to its OpenCode v2 CLI executable (verified RPC shape: v2.2.5). Sign into OpenCode Go and OpenAI (ChatGPT OAuth) using the CLI as the same Windows user who runs the tile. The reader loads this checkout in a process-local plugin configuration and calls the standalone RPC; no global plugin change, managed service, or credential copy is required.
 
-Prerequisites on that PC:
-
-1. Install the OpenCode v2 CLI from <https://opencode.ai/docs/> and add this checkout's absolute path to the global `~/.config/opencode/opencode.json` `plugins` array, so `go-codex-quota.read` is registered.
-2. In an interactive terminal on that PC, sign in the accounts whose quota should be shown:
-   ```sh
-   opencode auth login
-   ```
-   Choose **OpenCode Go** and paste the personal API key from the Console, then choose **OpenAI** and finish **Sign in with ChatGPT** (Codex OAuth). Verify with `opencode auth list`; do not paste its output into logs or issues.
-3. Read and write the tile feed locally:
+1. Build, sign, and install the updated watcher as described above. Keep it running in the signed-in session. Leave the existing feed in place until local preflight succeeds.
+2. From PowerShell 7 in `windows/live-tile`, set `$cli` to the verified full path to `opencode.exe`, then run:
    ```powershell
-   pwsh -NoProfile -File windows/live-tile/read-local-quota.ps1 |
-     dotnet "C:\path\to\receiver\TilePublisher.dll" --receive
+   .\read-local-quota.ps1 -OpenCodeExe $cli
+   .\install-local-refresh.ps1 -OpenCodeExe $cli
    ```
-
-The reader prints only `checkedAt`, Go and Codex `windows[remainingPercent,resetsAt]`, or fixed error codes. It exits nonzero with no output when the CLI, plugin, or authenticated connections are unavailable. Run the reader tests with:
+   The first command is an optional one-shot check that prints only a sanitized snapshot. The installer first seeds `local-quota.json`; only after successful task registration does it opt the watcher into local data. The passwordless, windowless, per-user task runs at sign-in and roughly once per minute while signed in. Keep the checkout and CLI at the same paths. Do not weaken execution or script policies if the task is blocked.
+3. Verify `LastTaskResult` is `0` and the local feed advances over two polling intervals, then confirm the pinned tile updates. A failed refresh retains the last good local snapshot and its original timestamp; after two minutes the watcher marks it stale. While opted in, incoming SSH writes to `quota.json` never override local data or provide fallback.
 
 ```powershell
-pwsh -NoProfile -File windows/live-tile/tests/read-local-quota.test.ps1
+$task = 'OpenCodeQuotaTileLocal-' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+Get-ScheduledTaskInfo -TaskName $task | Select-Object LastRunTime, LastTaskResult, NextRunTime
+$feed = Join-Path $env:LOCALAPPDATA 'OpenCodeQuotaTileFeed'
+Get-Item (Join-Path $feed 'local-quota.json') | Select-Object LastWriteTime
 ```
 
-A locally authenticated run has not been verified on the deployment machine. Keep the phone sender as the deployed fallback until local retrieval is confirmed there.
+To switch back, unregister that user's local task and rename the opt-in marker. Both saved feeds remain intact. If reinstalling later, the installer will seed and opt in again.
+
+```powershell
+Unregister-ScheduledTask -TaskName $task  # confirm only the named local quota task
+Rename-Item -LiteralPath (Join-Path $feed 'local.enabled') -NewName ('local.disabled-' + [guid]::NewGuid().ToString('N'))
+```
+
+Run the mocked reader tests from this directory with `pwsh -NoProfile -File tests/read-local-quota.test.ps1`. The tile tests above cover feed switch-over and rollback.
