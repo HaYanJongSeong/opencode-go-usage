@@ -1,0 +1,7 @@
+#[total]
+pub fn remaining_hundredths(used: u16) -> u16
+    requires { used ≤ 100 }
+    ensures { result ≤ 10000 × result ≡ 10000 - used * 100 }
+{
+    (100 - used) * 100
+}
