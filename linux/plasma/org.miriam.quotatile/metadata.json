@@ -1,0 +1,19 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Miriam"
+            }
+        ],
+        "Category": "System Information",
+        "Description": "Go 및 Codex 잔여 사용량을 패널에 표시합니다",
+        "EnabledByDefault": true,
+        "Icon": "utilities-system-monitor",
+        "Id": "org.miriam.quotatile",
+        "License": "MIT",
+        "Name": "사용량",
+        "Version": "1.0"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

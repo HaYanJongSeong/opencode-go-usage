@@ -8,6 +8,10 @@ Read Go and Codex quota limits in OpenCode. The recommended setup pairs a source
 
 See the [live tile guide](windows/live-tile/README.md) to build and pin a tile that shows Go and Codex remaining percentages.
 
+## KDE Plasma panel widget
+
+See the [Plasma widget guide](linux/plasma/README.md) for the Plasma 6 panel applet showing Go and Codex remaining quota.
+
 ## Termux shell commands
 
 With Python 3.14 available and the [server plugin](#install-the-server-plugin) already loaded, run this from the checkout:

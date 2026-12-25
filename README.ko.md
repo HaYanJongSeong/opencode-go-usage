@@ -8,6 +8,10 @@ OpenCode에서 Go와 Codex 한도를 조회합니다. OpenCode 2.0.22 소스를 
 
 Go·Codex 잔여율을 시작 메뉴에서 바로 보려면 [라이브 타일 빌드·설치 안내](windows/live-tile/README.md)를 참고하세요.
 
+## KDE Plasma 패널 위젯
+
+Go·Codex 잔여 사용량을 패널에 표시하는 Plasma 6 애플릿은 [Plasma 위젯 안내](linux/plasma/README.md)를 참고하세요.
+
 ## Termux 셸 명령
 
 Python 3.14가 있고 [서버 플러그인](#서버-플러그인-설치)이 이미 로드돼 있다면 저장소 폴더에서 설치합니다.
