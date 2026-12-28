@@ -26,7 +26,7 @@ if (args is ["--receive"])
         File.Move(pending, inbox, overwrite: true);
     }
     finally { File.Delete(pending); }
-    Console.WriteLine($"Accepted {expires - TileContent.Lifetime:O}: Go percent={quota.Go.Contains('%')}; Codex percent={quota.Codex.Contains('%')}");
+    Console.WriteLine($"Accepted {expires - TileContent.Lifetime:O}: Go percent={quota.Contains('%')}");
     return 0;
 }
 if (args is not ["--refresh", var tick] || !long.TryParse(tick,out var started)) return 2;
@@ -97,7 +97,7 @@ string? Render(int number, Stopwatch watch, string source, bool ok, bool forceFr
 {
     var now = DateTimeOffset.Now;
     DateTimeOffset expiry = default;
-    (string Go, string Codex)? quota = null;
+    string? quota = null;
     try {
         using var input = File.OpenRead(Path.Combine(feed,"local-quota.json"));
         if (input.Length > 16384) throw new InvalidDataException();

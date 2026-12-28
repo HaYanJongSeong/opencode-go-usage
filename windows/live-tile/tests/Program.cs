@@ -24,10 +24,10 @@ if (Environment.GetEnvironmentVariable("FAKE_QUOTA_MODE") is { } mode)
     var checkedAt = DateTimeOffset.UtcNow.AddMinutes(mode == "stale" ? -3 : 0).ToString("O");
     var go = mode is "transient" or "expired"
         ? """{"error":{"code":"CODE","message":"SECRET"}}""".Replace("CODE", mode == "expired" ? mode : "network")
-        : """{"label":"SECRET","windows":[{"remainingPercent":93.9,"resetsAt":"2026-11-30T05:00:00Z"},{"remainingPercent":80},{"remainingPercent":70}]}""";
+        : """{"label":"SECRET","windows":[{"remainingPercent":93.9,"resetsAt":"2026-11-30T05:00:00Z"},{"remainingPercent":0},{"remainingPercent":70}]}""";
     if (mode == "missing") go = go.Replace("remainingPercent", "unexpected");
     if (mode == "badreset") go = go.Replace("2026-11-30T05:00:00Z", "SECRET");
-    var payload = $$$"""{"checkedAt":"{{{checkedAt}}}","go":{{{go}}},"codex":{"windows":[{"remainingPercent":0,"resetsAt":null,"token":"SECRET"}]}}""";
+    var payload = $$$"""{"checkedAt":"{{{checkedAt}}}","go":{{{go}}}}""";
     Console.WriteLine(mode == "bare" ? payload : "{\"output\":" + payload + "}");
     return 0;
 }
@@ -56,33 +56,31 @@ var now = DateTimeOffset.Parse("2026-11-27T00:00:30Z");
 using var data = JsonDocument.Parse("""
     {"checkedAt":"2026-11-27T00:00:00Z",
      "go":{"windows":[{"remainingPercent":0,"resetsAt":"2026-11-27T01:00:00Z"},
-                         {"remainingPercent":99.99},{"remainingPercent":100}]},
-     "codex":{"windows":[{"remainingPercent":99.99,"resetsAt":"2026-11-27T10:00:00Z"},{"remainingPercent":100}]}}
+                         {"remainingPercent":99.99},{"remainingPercent":100}]}}
     """);
 var quota = TileContent.Read(data.RootElement, now, out var expiry);
 var rows = TileContent.Rows(quota);
-Check(rows.SequenceEqual(["Go", "5h   0%", "주간 99.99%", "월간 100%", "Codex 99.99%", "      100%"]), "Unexpected quota rows.");
+Check(rows.SequenceEqual(["Go", "5h   0%", "주간 99.99%", "월간 100%"]), "Unexpected quota rows.");
 Check(expiry == now.AddSeconds(90), "Notification must expire 2 minutes from observation.");
 var oldQuota = TileContent.Read(data.RootElement, expiry, out var staleExpiry);
 Check(oldQuota is not null && staleExpiry == expiry, "An old observation stays readable with its real expiry.");
 var staleRows = TileContent.Rows(oldQuota, stale: true);
-Check(staleRows.SequenceEqual(["Go (지난 값)", "5h   0%", "주간 99.99%", "월간 100%", "Codex 99.99%", "      100%"]),
+Check(staleRows.SequenceEqual(["Go (지난 값)", "5h   0%", "주간 99.99%", "월간 100%"]),
     "Stale tile must keep the last reading and mark it as old.");
 using var daysOld = JsonDocument.Parse("""
     {"checkedAt":"2026-11-27T06:01:19Z",
      "go":{"windows":[{"remainingPercent":97.05,"resetsAt":"2026-11-27T09:27:53Z"},
-                      {"remainingPercent":96.38,"resetsAt":"2026-11-30T00:00:00Z"}]},
-     "codex":{"windows":[{"remainingPercent":79,"resetsAt":"2026-12-03T12:49:47Z"}]}}
+                      {"remainingPercent":96.38,"resetsAt":"2026-11-30T00:00:00Z"}]}}
     """);
 var daysOldRows = TileContent.Rows(
     TileContent.Read(daysOld.RootElement, DateTimeOffset.Parse("2026-11-30T00:00:00Z"), out _), stale: true);
-Check(daysOldRows.Contains("Go 97.05% (지난 값)") && daysOldRows.Contains("Codex 79%") &&
+Check(daysOldRows.Contains("Go 97.05% (지난 값)") &&
       !daysOldRows.Contains("조회 필요"), "A days-old feed must show the last reading instead of only 조회 필요.");
 using var partial = JsonDocument.Parse("""
-    {"checkedAt":"2026-11-27T00:00:00Z","go":{"error":{"code":"expired"}},"codex":{"windows":[{"remainingPercent":0}]}}
+    {"checkedAt":"2026-11-27T00:00:00Z","go":{"error":{"code":"expired"}}}
     """);
 var partialRows = TileContent.Rows(TileContent.Read(partial.RootElement, now, out _));
-Check(partialRows.SequenceEqual(["Go 구독 만료", "Codex 0%"]), "Partial expiry or zero lost.");
+Check(partialRows.SequenceEqual(["Go 구독 만료"]), "Provider expiry lost.");
 var unavailable = TileContent.Rows(null);
 Check(unavailable.SequenceEqual(["조회 필요"]), "A missing or unusable snapshot still requires a fresh lookup.");
 var fallback = TileContent.Render(rows);
@@ -94,7 +92,7 @@ Console.WriteLine($"Resolved Windows font: {fonts.Families.Single().Name}");
 var artifacts = Path.GetFullPath("preview");
 Directory.CreateDirectory(artifacts);
 foreach (var sample in new[] { ("Quota", rows), ("Stale", staleRows), ("Unavailable", unavailable),
-    ("Partial", partialRows), ("LongStatus", new[] { "Go 구독 만료", "Codex 조회 불가" }) })
+    ("Partial", partialRows), ("LongStatus", new[] { "Go 구독 만료", "5h   12%" }) })
 foreach (var size in TileContent.Sizes)
 {
     using var image = TileImages.Draw(sample.Item2, size.Width, size.Height, out var fontPixels);
@@ -124,9 +122,7 @@ foreach (var size in TileContent.Sizes)
     Check(png.Width == size.Width && png.Height == size.Height && count > 40, "PNG had wrong size or no text.");
     var padding = TileImages.Padding;
     Check(left >= padding && top >= padding && right < png.Width - padding && bottom < png.Height - padding, "Text overflowed tile margins.");
-    var codexStart = Array.FindIndex(sample.Item2, row => row.StartsWith("Codex "));
-    var expectedRows = size.Width > size.Height && codexStart > 0
-        ? Math.Max(codexStart, sample.Item2.Length - codexStart) : sample.Item2.Length;
+    var expectedRows = sample.Item2.Length;
     Check(paintedRows.Where((painted, y) => painted && (y == 0 || !paintedRows[y - 1])).Count() >= expectedRows,
         "A row is missing or vertically overlaps another row.");
     Check(sample.Item1 == "Quota" ? fontPixels > 18 : fontPixels >= 16, "Auto-fit selected an unexpectedly small size.");

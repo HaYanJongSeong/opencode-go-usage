@@ -8,7 +8,6 @@ internal static class TileImages
 {
     internal const string Family = "NeoDunggeunmo Code";
     internal const int Padding = 8;
-    private const int Gutter = 12;
     private const int RowGap = 4;
     internal static readonly Color Background = Color.FromArgb(21, 37, 48);
     internal static readonly Color Ink = Color.FromArgb(195, 207, 216);
@@ -46,9 +45,7 @@ internal static class TileImages
             // Grayscale coverage survives Start's resampling without RGB subpixel fringes.
             graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             graphics.Clear(Background);
-            var codexStart = Array.FindIndex(rows, row => row.StartsWith("Codex "));
-            var split = width > height && codexStart > 0 ? codexStart : rows.Length;
-            var depth = Math.Max(split, rows.Length - split);
+            var depth = rows.Length;
             var cells = rows.Select(row =>
             {
                 if (!row.EndsWith('%')) return (Label: row, Value: "");
@@ -66,26 +63,20 @@ internal static class TileImages
                 var values = cells.Select(cell => Measure(cell.Value)).ToArray();
                 int ColumnWidth(int start, int count) => Enumerable.Range(start, count)
                     .Select(i => labels[i] + (labels[i] > 0 && values[i] > 0 ? 8 : 0) + values[i]).DefaultIfEmpty().Max();
-                var leftWidth = ColumnWidth(0, split);
-                var rightWidth = ColumnWidth(split, rows.Length - split);
-                var blockWidth = leftWidth + (rightWidth > 0 ? Gutter + rightWidth : 0);
+                var columnWidth = ColumnWidth(0, rows.Length);
+                var blockWidth = columnWidth;
                 if (blockWidth > width - 2 * Padding) continue;
                 var freeWidth = width - 2 * Padding - blockWidth;
-                // Use spare width to separate providers, and center a single status line.
-                var left = rows.Length == 1 ? Padding + freeWidth / 2 : Padding;
-                var right = Padding + leftWidth + Gutter + freeWidth;
+                var left = Padding + freeWidth / 2;
                 var top = (height - blockHeight) / 2;
                 for (var i = 0; i < rows.Length; i++)
                 {
-                    var secondColumn = i >= split;
-                    var line = secondColumn ? i - split : i;
-                    var x = secondColumn ? right : left;
-                    var y = top + line * (lineHeight + RowGap);
-                    var brush = i == 0 || i == codexStart ? accent : ink;
-                    if (cells[i].Label.Length > 0) graphics.DrawString(cells[i].Label, font, brush, new PointF(x, y), format);
+                    var y = top + i * (lineHeight + RowGap);
+                    var brush = i == 0 ? accent : ink;
+                    if (cells[i].Label.Length > 0) graphics.DrawString(cells[i].Label, font, brush, new PointF(left, y), format);
                     if (cells[i].Value.Length > 0)
                         graphics.DrawString(cells[i].Value, font, brush,
-                            new PointF(x + (secondColumn ? rightWidth : leftWidth) - values[i], y), format);
+                            new PointF(left + columnWidth - values[i], y), format);
                 }
                 fontPixels = size;
                 return bitmap;
@@ -103,7 +94,7 @@ internal static class TileImages
     {
         Directory.CreateDirectory(folder);
         // Include the rendering revision so upgrades don't reuse smaller cached PNGs.
-        var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("smooth1\n" + string.Join('\n', rows))))[..20];
+        var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("smooth2\n" + string.Join('\n', rows))))[..20];
         var uris = new List<string>();
         foreach (var size in TileContent.Sizes)
         {

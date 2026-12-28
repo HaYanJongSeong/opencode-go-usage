@@ -12,7 +12,7 @@ internal static class TileContent
     internal static string SelectFeed(string folder) =>
         Path.Combine(folder, File.Exists(Path.Combine(folder, "local.enabled")) ? "local-quota.json" : "quota.json");
 
-    internal static (string Go, string Codex)? Read(JsonElement snapshot, DateTimeOffset now, out DateTimeOffset expires)
+    internal static string? Read(JsonElement snapshot, DateTimeOffset now, out DateTimeOffset expires)
     {
         expires = default;
         if (snapshot.ValueKind == JsonValueKind.Object &&
@@ -20,25 +20,23 @@ internal static class TileContent
             stamp.TryGetDateTimeOffset(out var checkedAt) && checkedAt <= now)
         {
             expires = checkedAt + Lifetime;
-            return (Provider(snapshot, "go", "Go"), Provider(snapshot, "codex", "Codex"));
+            return Provider(snapshot, "go", "Go");
         }
         return null;
     }
 
-    internal static string[] Rows((string Go, string Codex)? sample, bool stale = false)
+    internal static string[] Rows(string? sample, bool stale = false)
     {
         if (sample is not { } quota) return ["조회 필요"];
-        var go = quota.Go[3..];
+        var go = quota.StartsWith("Go ", StringComparison.Ordinal) ? quota[3..] : quota;
         var windows = go.Split(" · ");
         // The feed preserves the service's rolling, weekly, monthly order.
-        string[] goRows = windows.Length switch
+        string[] rows = windows.Length switch
         {
             3 => ["Go", "5h   " + windows[0], "주간 " + windows[1], "월간 " + windows[2]],
             2 => ["Go " + windows[0], "     " + windows[1]],
-            _ => [quota.Go],
+            _ => [quota],
         };
-        var codex = quota.Codex.Split(" · ");
-        string[] rows = [..goRows, ..codex.Select((row, index) => index == 0 ? row : "      " + row)];
         // An old reading is still useful, but never present it as current.
         if (stale) rows[0] += " (지난 값)";
         return rows;

@@ -29,8 +29,8 @@ try {
     Assert ($r.Code -eq 0) "RPC args/config or snapshot rejected ($($r.Code))."
     $j = $r.Out | ConvertFrom-Json
     Assert ($j.go.windows.Count -eq 3 -and $j.go.windows[0].remainingPercent -eq 93.9) 'Go windows lost.'
-    Assert ($j.codex.windows.Count -eq 1 -and $j.codex.windows[0].remainingPercent -eq 0) 'Codex zero lost.'
-    Assert ($null -eq $j.codex.windows[0].resetsAt) 'Null reset changed.'
+    Assert ($j.go.windows[1].remainingPercent -eq 0 -and $null -eq $j.go.windows[1].resetsAt) 'Go zero or null reset lost.'
+    Assert (($j.PSObject.Properties.Name) -notcontains 'codex') 'Codex section should not be emitted.'
     Assert (($r.Out + $r.Err) -notmatch 'SECRET|token|label') 'Raw fields or stderr leaked.'
     Assert ($env:OPENCODE_CONFIG_CONTENT -eq 'parent-config-must-not-change') 'Parent config changed.'
 

@@ -32,7 +32,7 @@ def main() -> int:
                 connection.close()
         data = json.loads(raw)["output"]
         snapshot = {"checkedAt": data["checkedAt"]}
-        for provider in ("go", "codex"):
+        for provider in ("go",):
             section = data[provider]
             if "error" in section:
                 code = section["error"]["code"]

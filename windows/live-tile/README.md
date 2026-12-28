@@ -1,6 +1,6 @@
 # Windows 10 Start menu quota tile
 
-Pin **OpenCode 사용량** to Start to see Go (5h / weekly / monthly) and Codex remaining percentages without opening a window. The tile uses NeoDunggeunmo Code for medium and wide layouts. Windows 11 does not support these Live Tiles.
+Pin **OpenCode 사용량** to Start to see Go (5h / weekly / monthly) remaining percentages without opening a window. The tile uses NeoDunggeunmo Code for medium and wide layouts. Windows 11 does not support these Live Tiles.
 
 ## Behavior
 
@@ -15,7 +15,7 @@ Pin **OpenCode 사용량** to Start to see Go (5h / weekly / monthly) and Codex 
 - `StartOnly.cpp` — windowless C++ detector; polls Windows key state with `GetAsyncKeyState` and launches `TilePublisher.exe --refresh <tick>`.
 - `TilePublisher.cs` — NativeAOT C# publisher; renders PNG tiles, calls `TileUpdateManager.CreateTileUpdaterForApplication().Update(...)` once, and records status in package `LocalState`.
 - `TileContent.cs`, `TileImages.cs` — tile values, stale rules and PNG rendering.
-- `reader/` — Rust `quota-reader.exe`. Reads the local OpenCode SQLite credential rows read-only and calls the OpenCode Go status and Codex usage endpoints in parallel. Never print its output or credentials.
+- `reader/` — Rust `quota-reader.exe`. Reads the local OpenCode SQLite credential rows read-only and calls the OpenCode Go status endpoint. Never print its output or credentials.
 - `AppxManifest.xml` — package manifest `OpenCode.QuotaTile` / AppId `QuotaTile`, entry point `StartOnly.exe`.
 - `TilePublisherAot.csproj` — NativeAOT publisher project.
 

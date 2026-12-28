@@ -91,7 +91,6 @@ try {
         $result = ConvertTo-Json -Depth 8 -Compress -InputObject ([ordered]@{
             checkedAt = $checked.ToString('o')
             go = Convert-Section $snapshot.go
-            codex = Convert-Section $snapshot.codex
         })
         if ([Text.Encoding]::UTF8.GetByteCount($result) -gt 16384) { throw 'Snapshot too large.' }
     } catch { Fail 4 'Local quota RPC returned no usable current snapshot.' }

@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-use chrono::{DateTime, Duration as ChronoDuration, SecondsFormat, Utc};
+use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -11,7 +11,6 @@ use std::{
 };
 
 const GO_URL: &str = "https://opencode.ai/console/api/go/status";
-const CODEX_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
 const MAX_RESPONSE: usize = 128 * 1024;
 
 #[derive(Serialize)]
@@ -19,7 +18,6 @@ struct Snapshot {
     #[serde(rename = "checkedAt")]
     checked_at: String,
     go: Provider,
-    codex: Provider,
 }
 
 #[derive(Serialize)]
@@ -65,18 +63,11 @@ struct Metadata {
     server: Option<String>,
     #[serde(rename = "orgID")]
     org_id: Option<String>,
-    #[serde(rename = "accountID")]
-    account_id: Option<String>,
 }
 
 struct GoAuth {
     token: String,
     org_id: Option<String>,
-}
-
-struct CodexAuth {
-    token: String,
-    account_id: String,
 }
 
 fn integer(value: Option<&Value>) -> Option<u128> {
@@ -139,10 +130,6 @@ fn go_json(auth: &GoAuth) -> Result<Value, &'static str> {
     read_json(GO_URL, &auth.token, extra)
 }
 
-fn codex_json(auth: &CodexAuth) -> Result<Value, &'static str> {
-    read_json(CODEX_URL, &auth.token, Some(("ChatGPT-Account-Id", &auth.account_id)))
-}
-
 fn parse_go(body: &Value) -> Result<Provider, &'static str> {
     if body.get("access").is_none_or(Value::is_null) {
         if body.get("resumability").and_then(Value::as_str) == Some("access-ended") {
@@ -186,77 +173,7 @@ fn parse_go(body: &Value) -> Result<Provider, &'static str> {
     Ok(Provider::Usage { windows })
 }
 
-fn codex_window(meter: &Value, prefix: &str, now: DateTime<Utc>) -> Result<Window, &'static str> {
-    let used = meter
-        .get("used_percent")
-        .and_then(Value::as_f64)
-        .filter(|v| v.is_finite() && (0.0..=100.0).contains(v))
-        .ok_or("bad used percent")?;
-    let seconds = meter
-        .get("limit_window_seconds")
-        .and_then(Value::as_i64)
-        .filter(|v| *v > 0)
-        .ok_or("bad window size")?;
-    let label = if seconds % 86_400 == 0 {
-        format!("{prefix}{}d", seconds / 86_400)
-    } else if seconds % 3_600 == 0 {
-        format!("{prefix}{}h", seconds / 3_600)
-    } else {
-        format!("{prefix}{seconds}s")
-    };
-    let reset_at = if let Some(seconds) = meter.get("reset_at").and_then(Value::as_i64) {
-        DateTime::<Utc>::from_timestamp(seconds, 0).ok_or("bad reset_at")?
-    } else if let Some(seconds) = meter.get("reset_after_seconds").and_then(Value::as_i64).filter(|v| *v >= 0) {
-        now + ChronoDuration::seconds(seconds)
-    } else {
-        return Err("reset missing");
-    };
-    let remaining = ((100.0 - used) * 100.0).round() / 100.0;
-    if !remaining.is_finite() || !(0.0..=100.0).contains(&remaining) {
-        return Err("bad percent");
-    }
-    Ok(Window {
-        name: label,
-        used_percent: used,
-        remaining_percent: remaining,
-        resets_at: Some(reset_at.to_rfc3339_opts(SecondsFormat::Millis, true)),
-    })
-}
-
-fn parse_codex(body: &Value, now: DateTime<Utc>) -> Result<Provider, &'static str> {
-    let rate_limit = body
-        .get("rate_limit")
-        .and_then(Value::as_object)
-        .ok_or("codex rate_limit missing")?;
-    let mut windows = Vec::new();
-    for key in ["primary_window", "secondary_window"] {
-        if let Some(meter) = rate_limit.get(key).filter(|v| !v.is_null()) {
-            windows.push(codex_window(meter, "", now)?);
-        }
-    }
-    if let Some(additional) = body.get("additional_rate_limits").and_then(Value::as_array) {
-        for item in additional {
-            let Some(extra) = item.get("rate_limit").and_then(Value::as_object) else { continue };
-            for key in ["primary_window", "secondary_window"] {
-                let Some(meter) = extra.get(key).filter(|v| !v.is_null()) else { continue };
-                if meter.get("used_percent").and_then(Value::as_f64).is_none()
-                    || meter.get("limit_window_seconds").and_then(Value::as_i64).is_none()
-                {
-                    continue;
-                }
-                if let Ok(window) = codex_window(meter, "추가 ", now) {
-                    windows.push(window);
-                }
-            }
-        }
-    }
-    if windows.is_empty() {
-        return Err("codex windows missing");
-    }
-    Ok(Provider::Usage { windows })
-}
-
-fn credentials(now_ms: i64) -> Result<(GoAuth, CodexAuth), &'static str> {
+fn credentials(now_ms: i64) -> Result<GoAuth, &'static str> {
     let home = std::env::var_os("USERPROFILE").ok_or("USERPROFILE missing")?;
     let path: PathBuf = PathBuf::from(home)
         .join(".local")
@@ -286,10 +203,9 @@ fn credentials(now_ms: i64) -> Result<(GoAuth, CodexAuth), &'static str> {
         })
         .map_err(|_| "credential query failed")?;
     let mut go = None;
-    let mut codex = None;
     for row in rows {
         let row = row.map_err(|_| "credential row failed")?;
-        if row.integration_id != "opencode" && row.integration_id != "openai" {
+        if row.integration_id != "opencode" {
             continue;
         }
         let Ok(cred) = serde_json::from_str::<Credential>(&row.value) else { continue };
@@ -304,44 +220,25 @@ fn credentials(now_ms: i64) -> Result<(GoAuth, CodexAuth), &'static str> {
         let metadata = cred.metadata.unwrap_or(Metadata {
             server: None,
             org_id: None,
-            account_id: None,
         });
-        if row.integration_id == "opencode" {
-            if metadata.server.as_deref() != Some("https://opencode.ai/console") {
-                continue;
-            }
-            go = Some(GoAuth {
-                token: access,
-                org_id: metadata.org_id.filter(|s| !s.is_empty()),
-            });
-        } else if row.integration_id == "openai" {
-            let Some(account_id) = metadata.account_id.filter(|s| !s.is_empty()) else { continue };
-            codex = Some(CodexAuth {
-                token: access,
-                account_id,
-            });
+        if metadata.server.as_deref() != Some("https://opencode.ai/console") {
+            continue;
         }
+        go = Some(GoAuth {
+            token: access,
+            org_id: metadata.org_id.filter(|s| !s.is_empty()),
+        });
     }
-    let go = go.ok_or("no current opencode oauth credential")?;
-    let codex = codex.ok_or("no current openai oauth credential")?;
-    Ok((go, codex))
+    go.ok_or("no current opencode oauth credential")
 }
 
 fn run() -> Result<(), &'static str> {
     let now = Utc::now();
-    let (go_auth, codex_auth) = credentials(now.timestamp_millis())?;
-    let (go_result, codex_result) = std::thread::scope(|scope| {
-        let go = scope.spawn(|| go_json(&go_auth).and_then(|body| parse_go(&body)));
-        let codex = scope.spawn(|| codex_json(&codex_auth).and_then(|body| parse_codex(&body, now)));
-        (
-            go.join().unwrap_or(Err("go thread failed")),
-            codex.join().unwrap_or(Err("codex thread failed")),
-        )
-    });
+    let go_auth = credentials(now.timestamp_millis())?;
+    let go = go_json(&go_auth).and_then(|body| parse_go(&body))?;
     let snapshot = Snapshot {
         checked_at: now.to_rfc3339_opts(SecondsFormat::Millis, true),
-        go: go_result?,
-        codex: codex_result?,
+        go,
     };
     let mut output = serde_json::to_vec(&snapshot).map_err(|_| "serialize failed")?;
     if output.len() > 16_384 {
