@@ -1,6 +1,6 @@
 mod core;
 
-use chrono::{Local, SecondsFormat, Utc};
+use chrono::{Local, SecondsFormat};
 use serde_json::{json, Map, Value};
 use std::fs;
 use std::io::{self, Read};
@@ -73,35 +73,6 @@ fn load_go_key() -> Result<String, &'static str> {
         .ok_or("go credential missing")
 }
 
-fn load_codex_token() -> Result<String, &'static str> {
-    let text = fs::read_to_string(hermes_home().join("auth.json"))
-        .map_err(|_| "codex credential file missing")?;
-    let doc: Value = serde_json::from_str(&text).map_err(|_| "codex credential invalid")?;
-    if let Some(token) = doc
-        .get("providers")
-        .and_then(|value| value.get("openai-codex"))
-        .and_then(|value| value.get("tokens"))
-        .and_then(|value| value.get("access_token"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        return Ok(token.to_string());
-    }
-    if let Some(token) = doc
-        .get("credential_pool")
-        .and_then(|value| value.get("openai-codex"))
-        .and_then(Value::as_array)
-        .and_then(|entries| entries.iter().find_map(|entry| entry.get("access_token")))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        return Ok(token.to_string());
-    }
-    Err("codex credential missing")
-}
-
 fn agent() -> ureq::Agent {
     let config = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(3)))
@@ -137,10 +108,10 @@ fn fetch_json(
     serde_json::from_str(&body).map_err(|_| "invalid json")
 }
 
-fn fetch_go(agent: ureq::Agent, key: String) -> Result<Map<String, Value>, String> {
+fn fetch_go(agent: &ureq::Agent, key: &str) -> Result<Map<String, Value>, String> {
     let auth = format!("Bearer {key}");
     let body = fetch_json(
-        &agent,
+        agent,
         core::GO_URL,
         &[
             ("Authorization", &auth),
@@ -151,32 +122,20 @@ fn fetch_go(agent: ureq::Agent, key: String) -> Result<Map<String, Value>, Strin
     core::parse_go(&body).map_err(|error| format_error("go", error))
 }
 
-fn fetch_codex(agent: ureq::Agent, token: String) -> Result<Map<String, Value>, String> {
-    let auth = format!("Bearer {token}");
-    let (account, residency) = core::codex_identity(&token);
-    let mut headers: Vec<(&str, &str)> = vec![
-        ("Authorization", &auth),
-        ("User-Agent", "codex-cli"),
-    ];
-    if let Some(account) = account.as_deref() {
-        headers.push(("ChatGPT-Account-ID", account));
-    }
-    if let Some(residency) = residency.as_deref() {
-        headers.push(("x-openai-internal-codex-residency", residency));
-    }
-    let body = fetch_json(&agent, core::CODEX_URL, &headers)
-        .map_err(|error| format_error("codex", error))?;
-    core::parse_codex(&body, Utc::now()).map_err(|error| format_error("codex", error))
-}
-
 fn format_error(provider: &str, error: &str) -> String {
     format!("{provider}: {error}")
 }
 
 fn read_cache() -> Option<Value> {
     let text = fs::read_to_string(cache_file()).ok()?;
-    let value: Value = serde_json::from_str(&text).ok()?;
-    value.is_object().then_some(value)
+    let mut value: Value = serde_json::from_str(&text).ok()?;
+    if !value.is_object() {
+        return None;
+    }
+    if let Some(providers) = value.get_mut("providers").and_then(Value::as_object_mut) {
+        providers.remove("codex");
+    }
+    Some(value)
 }
 
 fn write_cache(value: &Value) {
@@ -215,56 +174,27 @@ fn run() {
         }
     }
 
-    let mut errors: Vec<String> = Vec::new();
-    let mut providers: Map<String, Value> = previous
+    let previous_go = previous
         .as_ref()
         .and_then(|value| value.get("providers"))
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
+        .and_then(|value| value.get("go"))
+        .cloned();
+    let mut errors: Vec<String> = Vec::new();
+    let mut providers: Map<String, Value> = Map::new();
 
-    let client = agent();
-    let go_result = load_go_key().map_err(|error| format_error("go", error));
-    let codex_result = load_codex_token().map_err(|error| format_error("codex", error));
-
-    let (go_fetch, codex_fetch) = std::thread::scope(|scope| {
-        // Small stacks: this is a short-lived one-shot process, not a daemon.
-        let go_worker = std::thread::Builder::new()
-            .name("go-usage".into())
-            .stack_size(256 * 1024)
-            .spawn_scoped(scope, || match go_result {
-                Ok(key) => fetch_go(client.clone(), key),
-                Err(error) => Err(error),
-            });
-        let codex_worker = std::thread::Builder::new()
-            .name("codex-usage".into())
-            .stack_size(256 * 1024)
-            .spawn_scoped(scope, || match codex_result {
-                Ok(token) => fetch_codex(client.clone(), token),
-                Err(error) => Err(error),
-            });
-        let go_fetch = match go_worker {
-            Ok(handle) => handle.join().unwrap_or_else(|_| Err("go: thread failed".into())),
-            Err(_) => Err("go: thread spawn failed".into()),
-        };
-        let codex_fetch = match codex_worker {
-            Ok(handle) => handle.join().unwrap_or_else(|_| Err("codex: thread failed".into())),
-            Err(_) => Err("codex: thread spawn failed".into()),
-        };
-        (go_fetch, codex_fetch)
-    });
-
-    match go_fetch {
+    let fetched = load_go_key()
+        .map_err(|error| format_error("go", error))
+        .and_then(|key| fetch_go(&agent(), &key));
+    match fetched {
         Ok(windows) => {
             providers.insert("go".into(), Value::Object(windows));
         }
-        Err(error) => errors.push(error),
-    }
-    match codex_fetch {
-        Ok(windows) => {
-            providers.insert("codex".into(), Value::Object(windows));
+        Err(error) => {
+            errors.push(error);
+            if let Some(old) = previous_go {
+                providers.insert("go".into(), old);
+            }
         }
-        Err(error) => errors.push(error),
     }
 
     let result = if providers.is_empty() {

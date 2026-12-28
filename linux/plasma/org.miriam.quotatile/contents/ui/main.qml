@@ -18,7 +18,6 @@ PlasmoidItem {
     readonly property bool hasData: payload !== undefined && payload !== null && payload.providers !== undefined && payload.providers !== null
     readonly property var providers: hasData ? payload.providers : ({})
     readonly property var goData: providers.go || ({})
-    readonly property var codexData: providers.codex || ({})
     readonly property double updatedMs: (hasData && payload.updated_ms) ? Number(payload.updated_ms) : 0
     readonly property bool stale: hasData && updatedMs > 0 && (nowMs - updatedMs > 120000)
     readonly property string updatedLabel: updatedMs > 0 ? Qt.formatDateTime(new Date(updatedMs), "HH:mm") : ""
@@ -33,7 +32,6 @@ PlasmoidItem {
         }
         const lines = [];
         lines.push("Go 5h " + fmt(pct(goData, "five_hour")) + " · 주간 " + fmt(pct(goData, "weekly")) + " · 월간 " + fmt(pct(goData, "monthly")));
-        lines.push("Codex " + fmt(pct(codexData, "weekly")));
         lines.push((stale ? "지난 값 · " : "") + "업데이트 " + updatedLabel);
         if (lastError !== "") lines.push("오류: " + lastError);
         return lines.join("\n");

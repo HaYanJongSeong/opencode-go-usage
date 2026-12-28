@@ -10,7 +10,7 @@ Go·Codex 잔여율을 시작 메뉴에서 바로 보려면 [라이브 타일 �
 
 ## KDE Plasma 패널 위젯
 
-Go·Codex 잔여 사용량을 패널에 표시하는 Plasma 6 애플릿은 [Plasma 위젯 안내](linux/plasma/README.md)를 참고하세요.
+Go 잔여 사용량을 패널에 표시하는 Plasma 6 애플릿은 [Plasma 위젯 안내](linux/plasma/README.md)를 참고하세요.
 
 ## Termux 셸 명령
 

@@ -10,7 +10,7 @@ See the [live tile guide](windows/live-tile/README.md) to build and pin a tile t
 
 ## KDE Plasma panel widget
 
-See the [Plasma widget guide](linux/plasma/README.md) for the Plasma 6 panel applet showing Go and Codex remaining quota.
+See the [Plasma widget guide](linux/plasma/README.md) for the Plasma 6 panel applet showing OpenCode Go remaining quota.
 
 ## Termux shell commands
 

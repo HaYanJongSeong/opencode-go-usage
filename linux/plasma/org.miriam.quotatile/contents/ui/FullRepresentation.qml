@@ -13,13 +13,13 @@ Item {
     }
 
     implicitWidth: 250
-    implicitHeight: 172
+    implicitHeight: 146
     Layout.minimumWidth: 230
-    Layout.minimumHeight: 156
+    Layout.minimumHeight: 136
     Layout.preferredWidth: 250
-    Layout.preferredHeight: 172
+    Layout.preferredHeight: 146
     Layout.maximumWidth: 280
-    Layout.maximumHeight: 190
+    Layout.maximumHeight: 170
 
     ColumnLayout {
         anchors.fill: parent
@@ -48,10 +48,9 @@ Item {
 
         Repeater {
             model: [
-                { label: "Go 5h", section: "go", key: "five_hour" },
-                { label: "주간", section: "go", key: "weekly" },
-                { label: "월간", section: "go", key: "monthly" },
-                { label: "Codex", section: "codex", key: "weekly" }
+                { label: "Go 5h", key: "five_hour" },
+                { label: "주간", key: "weekly" },
+                { label: "월간", key: "monthly" }
             ]
             delegate: RowLayout {
                 Layout.fillWidth: true
@@ -72,7 +71,7 @@ Item {
                             font.pixelSize: 12
                         }
                         Text {
-                            text: applet.resetLabel(modelData.section === "go" ? applet.goData : applet.codexData, modelData.key)
+                            text: applet.resetLabel(applet.goData, modelData.key)
                             color: Kirigami.Theme.textColor
                             opacity: 0.45
                             font.family: root.pixelFont
@@ -91,13 +90,13 @@ Item {
                             height: parent.height
                             radius: parent.radius
                             color: Qt.lighter(Kirigami.Theme.highlightColor, 1.15)
-                            width: parent.width * Math.max(0, Math.min(1, (applet.pct(modelData.section === "go" ? applet.goData : applet.codexData, modelData.key) || 0) / 100))
+                            width: parent.width * Math.max(0, Math.min(1, (applet.pct(applet.goData, modelData.key) || 0) / 100))
                         }
                     }
                 }
 
                 Text {
-                    text: applet.fmt(applet.pct(modelData.section === "go" ? applet.goData : applet.codexData, modelData.key))
+                    text: applet.fmt(applet.pct(applet.goData, modelData.key))
                     color: Kirigami.Theme.textColor
                     font.family: root.pixelFont
                     font.pixelSize: 18

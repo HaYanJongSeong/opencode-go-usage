@@ -6,7 +6,7 @@
             }
         ],
         "Category": "System Information",
-        "Description": "Go 및 Codex 잔여 사용량을 패널에 표시합니다",
+        "Description": "Go 잔여 사용량을 패널에 표시합니다",
         "EnabledByDefault": true,
         "Icon": "utilities-system-monitor",
         "Id": "org.miriam.quotatile",

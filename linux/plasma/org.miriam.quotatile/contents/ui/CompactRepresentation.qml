@@ -10,16 +10,15 @@ Item {
     signal hovered()
 
     readonly property string pixelFont: "NeoDunggeunmo Code"
-    readonly property int fontSize: 8
-    readonly property int rowHeight: 8
+    readonly property int fontSize: 10
+    readonly property int rowHeight: 10
     readonly property var rows: [
-        { label: "Go 5h", section: "go", key: "five_hour" },
-        { label: "주간", section: "go", key: "weekly" },
-        { label: "월간", section: "go", key: "monthly" },
-        { label: "Codex", section: "codex", key: "weekly" }
+        { label: "Go 5h", key: "five_hour" },
+        { label: "주간", key: "weekly" },
+        { label: "월간", key: "monthly" }
     ]
     implicitWidth: Math.ceil(Math.max(content.implicitWidth, placeholder.implicitWidth)) + 6
-    implicitHeight: rowHeight * 4
+    implicitHeight: rowHeight * 3
     Layout.minimumWidth: implicitWidth
     Layout.preferredWidth: implicitWidth
     Layout.maximumWidth: implicitWidth
@@ -48,7 +47,7 @@ Item {
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: applet.fmt(applet.pct(modelData.section === "go" ? applet.goData : applet.codexData, modelData.key))
+                    text: applet.fmt(applet.pct(applet.goData, modelData.key))
                     color: Kirigami.Theme.textColor
                     font.family: root.pixelFont
                     font.pixelSize: root.fontSize
